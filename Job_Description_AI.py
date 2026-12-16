@@ -1,5 +1,5 @@
 import torch
-from sklearn.model_selection import train_test_split
+from utils.splitting import split_tokenized
 from torch.utils.data import TensorDataset, DataLoader
 from transformers import BertForSequenceClassification, BertTokenizer, get_linear_schedule_with_warmup
 
@@ -43,14 +43,14 @@ attention_masks = tokenized_inputs['attention_mask']
 labels = torch.tensor(labels)
 
 # Create train and validation sets
-train_inputs, validation_inputs, train_labels, validation_labels = train_test_split(input_ids, labels, test_size=0.2,
-                                                                                    random_state=42)
+train_inputs, validation_inputs, train_masks, validation_masks, train_labels, validation_labels = split_tokenized(
+    input_ids, attention_masks, labels, test_size=0.2, random_state=42)
 # Define batch size for training
 batch_size = 8
 
 # Create TensorDatasets
-train_dataset = TensorDataset(train_inputs, attention_masks[:len(train_inputs)], train_labels)
-validation_dataset = TensorDataset(validation_inputs, attention_masks[len(train_inputs):], validation_labels)
+train_dataset = TensorDataset(train_inputs, train_masks, train_labels)
+validation_dataset = TensorDataset(validation_inputs, validation_masks, validation_labels)
 
 # Create DataLoaders
 train_dataloader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True)
