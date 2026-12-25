@@ -11,6 +11,8 @@ import requests
 from bs4 import BeautifulSoup
 from urllib.parse import urljoin
 
+from utils.gender_labels import encode_gender, label_from_probability
+
 
 # Web Scraping function works but database doesn't seem to be good ?
 #FIXME: needs cleaning
@@ -105,7 +107,9 @@ data['vowel_count'] = data['Name'].apply(lambda x: sum(1 for char in x if char.l
 X = data[['name_length', 'vowel_count']]
 
 data['Gender'] = data['Gender'].apply(lambda x: x.strip())
-data['Gender'] = data['Gender'].apply(lambda x: 0 if x == 'm' else 1)
+# 'm' -> 0, 'f' -> 1 (raises on unknown values instead of mapping
+# them silently to female); sigmoid output is therefore P(female)
+data['Gender'] = data['Gender'].apply(encode_gender)
 Y = data['Gender']
 
 X_train, X_test, Y_train, Y_test = train_test_split(X, Y, test_size=0.2, random_state=42)
@@ -171,7 +175,8 @@ def predict_gender(name):
         proba = output.item()
 
         # Convert probability to gender label
-    return 'male' if proba >= 0.5 else 'female'
+    # proba is P(female) ('f' encoded as 1): high proba means female
+    return label_from_probability(proba)
 
 
 while True:
