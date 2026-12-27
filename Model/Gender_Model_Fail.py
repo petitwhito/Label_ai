@@ -6,6 +6,12 @@ from torchtext.data.utils import get_tokenizer
 from torch.nn.utils.rnn import pad_sequence
 import pandas as pd
 
+from gender_model_data import (
+    align_indices_and_labels,
+    label_from_probability,
+    precision_per_class,
+)
+
 # Prepare Data
 data = pd.read_csv('../dataset/name_gender_dataset.csv')
 names = data['Name'].tolist()
@@ -22,7 +28,11 @@ glove = vocab.GloVe(name='6B', dim=100)
 
 # Convert tokens to indices using GloVe vocab, filtering out tokens not in the vocabulary ???
 name_indices = [[glove.stoi[token] for token in tokens if token in glove.stoi] for tokens in names_tokenized]
-name_indices = [indices for indices in name_indices if indices]
+# Drop names with no token in the GloVe vocabulary together with their
+# label ('M' -> 0, 'F' -> 1). Filtering the indices first and zipping
+# with the full label list afterwards would shift every label after the
+# first dropped name onto the wrong row.
+name_indices, filtered_labels_numeric = align_indices_and_labels(name_indices, labels)
 name_indices = pad_sequence([torch.tensor(indices) for indices in name_indices], batch_first=True, padding_value=0)
 
 
@@ -51,11 +61,7 @@ model = GenderClassifier(input_dim, hidden_dim, output_dim)
 criterion = nn.BCEWithLogitsLoss()
 optimizer = optim.Adam(model.parameters(), lr=0.001)
 
-# Convert string labels to numerical values
-filtered_labels_numeric = [1.0 if label == 'F' else 0.0 for label, indices in zip(labels, name_indices) if
-                           len(indices) > 0]
-
-# Create tensor from numerical labels
+# Create tensor from numerical labels (already aligned with name_indices)
 filtered_labels = torch.tensor(filtered_labels_numeric, dtype=torch.float32)
 
 # Train the model
@@ -72,44 +78,29 @@ for epoch in range(100):
 
 def predict_gender(name):
     tokens = tokenizer(name)
-    tensor = torch.tensor([glove.stoi[token] for token in tokens if token in glove.stoi])
+    indices = [glove.stoi[token] for token in tokens if token in glove.stoi]
+    if not indices:
+        raise ValueError(f"no token of {name!r} is in the GloVe vocabulary")
+    tensor = torch.tensor(indices)
     tensor = tensor.unsqueeze(0)  # Add a batch dimension
-    predictions = torch.sigmoid(model(tensor))
-    gender = 'male' if predictions.item() >= 0.5 else 'female'
-    return gender
+    with torch.no_grad():
+        predictions = torch.sigmoid(model(tensor))
+    # 'F' is encoded as 1, so the sigmoid output is P(female)
+    return label_from_probability(predictions.item())
 
-# Doesn't work :(
+# Precision per class (the old counters mixed up FP and FN and
+# actually returned per-class recall)
 def calculate_precision(model, names_indices, labels):
-    male_TP = 0
-    male_FP = 0
-    female_TP = 0
-    female_FP = 0
-
-    # Get the model's raw predictions
     with torch.no_grad():
         outputs = model(names_indices)
 
     # Convert raw predictions to binary predictions (0 or 1)
-    binary_predictions = (torch.sigmoid(outputs) >= 0.5).squeeze().int()
+    binary_predictions = (torch.sigmoid(outputs) >= 0.5).reshape(-1).int()
 
-    # Iterate through the binary predictions and true labels
-    for prediction, label in zip(binary_predictions, labels):
-        # Increment the appropriate counters based on the model's prediction and the true label
-        if label == 0 and prediction == 1:
-            male_FP += 1
-        elif label == 1 and prediction == 0:
-            female_FP += 1
-        elif label == 1 and prediction == 1:
-            female_TP += 1
-        elif label == 0 and prediction == 0:
-            male_TP += 1
-
-    # Calculate precision for male and female genders
-    male_precision = male_TP / (male_TP + male_FP) if (male_TP + male_FP) > 0 else 0
-    female_precision = female_TP / (female_TP + female_FP) if (female_TP + female_FP) > 0 else 0
-
-    return male_precision, female_precision
-
+    return precision_per_class(
+        [int(prediction) for prediction in binary_predictions],
+        [int(label) for label in labels],
+    )
 
 while True:
     name = input("Enter your name: ")
