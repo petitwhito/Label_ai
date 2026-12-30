@@ -5,13 +5,16 @@ import torch.optim as optim
 from sklearn.model_selection import train_test_split
 from sklearn.feature_extraction.text import CountVectorizer
 
+from utils.gender_basic import encode_gender_label, ensure_known_ngrams, normalize_name
+
 # Extract data from CSV file
 
 data = pd.read_csv("dataset/name_gender_dataset.csv")
 
 data['Name'] = data['Name'].apply(lambda x: x.strip()).str.lower()
-data['Gender'] = data['Gender'].apply(lambda x: x.strip())
-data['Gender'] = data['Gender'].apply(lambda x: 0 if x == 'M' else 1)
+# 'M' -> 0, 'F' -> 1; unknown/missing labels raise instead of
+# silently becoming Female
+data['Gender'] = data['Gender'].apply(encode_gender_label)
 
 X = data['Name']
 Y = data['Gender']
@@ -83,8 +86,8 @@ with torch.no_grad():
 
 # Function called to give answer
 def predict_gender(name):
-    name = name.strip().lower()
-    name_vec = vectorizer.transform([name])
+    name = normalize_name(name)  # raises on empty name
+    name_vec = ensure_known_ngrams(name, vectorizer.transform([name]))
     name_vec = torch.Tensor(name_vec.toarray())
     with torch.no_grad():
         y_pred = net(name_vec)

@@ -6,6 +6,8 @@ from sklearn.model_selection import train_test_split
 from sklearn.feature_extraction.text import CountVectorizer
 import gender_guesser.detector as gender
 
+from utils.gender_basic import encode_gender_label, ensure_known_ngrams, normalize_name
+
 # Basically same thing as Gender_Basic.py but this time, it uses the existing model in Existing_Model.py to catch errors
 
 # Extract data from CSV file
@@ -13,8 +15,9 @@ import gender_guesser.detector as gender
 data = pd.read_csv("dataset/name_gender_dataset.csv")
 
 data['Name'] = data['Name'].apply(lambda x: x.strip()).str.lower()
-data['Gender'] = data['Gender'].apply(lambda x: x.strip())
-data['Gender'] = data['Gender'].apply(lambda x: 0 if x == 'M' else 1)
+# 'M' -> 0, 'F' -> 1; unknown/missing labels raise instead of
+# silently becoming Female
+data['Gender'] = data['Gender'].apply(encode_gender_label)
 
 X = data['Name']
 Y = data['Gender']
@@ -99,8 +102,8 @@ def predict_gender(name):
         return online_model_prediction
 
     # First AI return unknown, let's use the other to give a real answer
-    name = name.strip().lower()
-    name_vec = vectorizer.transform([name])
+    name = normalize_name(name)  # raises on empty name
+    name_vec = ensure_known_ngrams(name, vectorizer.transform([name]))
     name_vec = torch.Tensor(name_vec.toarray())
 
     with torch.no_grad():
