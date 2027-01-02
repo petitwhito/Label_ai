@@ -92,6 +92,7 @@ X_test_tensor = X_test_vec
 Y_test_tensor = torch.tensor(Y_test.values, dtype=torch.float).view(-1, 1)
 
 # Testing the model
+net.eval()  # disable dropout (p=0.5 x2) so test accuracy is deterministic
 with torch.no_grad():
     y_pred = net(X_test_tensor)
     predicted = torch.round(y_pred)
